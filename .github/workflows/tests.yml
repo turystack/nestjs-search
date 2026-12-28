@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit Tests
+        run: pnpm test:cov
+
+      # Started through docker compose rather than a `services:` block so CI
+      # runs the very same definition a developer runs locally — one file, no
+      # drift between the two. `services:up` starts Postgres only: OpenSearch
+      # sits behind the compose `opensearch` profile.
+      - name: Start Backing Services
+        run: pnpm services:up
+
+      # The contract on memory and PostgreSQL. TEST_SEARCH_OPENSEARCH_URL is
+      # left unset on purpose, so the OpenSearch harness skips here; the
+      # engine translation is covered by the unit suite. Locally:
+      # `pnpm services:up:all && pnpm test:e2e:all`.
+      - name: E2E Tests
+        run: pnpm test:e2e
+
+      - name: Stop Backing Services
+        if: always()
+        run: pnpm services:down

@@ -1,0 +1,60 @@
+# The engines the PostgreSQL and OpenSearch adapters run on, for the
+# end-to-end contract suite.
+#
+# Lives in this package, not in the workspace root: each library is its own git
+# repository, so a root-level file would ship with none of them and would be
+# invisible to this package's CI.
+#
+# Only `pnpm test:e2e` needs it — `pnpm test` stays fast and Docker-free. The
+# ports are shifted so a Postgres or an Elasticsearch already running is not
+# shadowed. The Postgres image ships `pg_trgm` and `unaccent`; `searchIndexSql`
+# creates both. OpenSearch runs single-node without its security plugin, as a
+# test fixture only — production is the managed domain, signed with SigV4.
+#
+# OpenSearch sits behind the `opensearch` profile: a plain `up` — what CI
+# runs — starts Postgres alone. A JVM cluster on a CI runner is slow and
+# flaky, and the engine adapter's request translation is already covered by
+# the unit suite (`engine.test.ts`). Locally:
+#
+#   pnpm services:up          # Postgres only, as in CI
+#   pnpm test:e2e             # contract on memory + Postgres
+#
+#   pnpm services:up:all      # Postgres + OpenSearch
+#   pnpm test:e2e:all         # contract on memory + Postgres + OpenSearch
+#
+#   pnpm services:down        # stops both
+
+name: turystack-nestjs-search
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: turystack_test
+      POSTGRES_PASSWORD: turystack
+      POSTGRES_USER: turystack
+    ports:
+      - '5452:5432'
+    # The container is up before the server accepts connections; without this
+    # the first test races Postgres's own startup.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U turystack -d turystack_test']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    profiles: ['opensearch']
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: 'true'
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: Turystack-Test-1!
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - '9299:9200'
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow']
+      interval: 5s
+      timeout: 5s
+      retries: 30

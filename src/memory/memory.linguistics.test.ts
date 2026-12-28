@@ -1,0 +1,771 @@
+import { describe, expect, it } from 'vitest'
+
+import { analyze, lexemeOf } from '@/memory/analyzer.js'
+import { stemPortuguese } from '@/memory/portuguese.stemmer.js'
+import {
+	type DocumentVector,
+	matches,
+	rankCd,
+	toLexemeQuery,
+} from '@/memory/rank.js'
+import { wordSimilarity } from '@/memory/trigram.js'
+import { parseWebsearch } from '@/text/websearch.js'
+
+/**
+ * Values read from PostgreSQL 14 (`ts_lexize`, `to_tsvector`,
+ * `word_similarity`, `ts_rank_cd`); `memory.calibration.test.ts` compares a
+ * larger set live when a database is available.
+ */
+describe('Portuguese analysis', () => {
+	it.each([
+		[
+			'camiseta',
+			'camiset',
+		],
+		[
+			'camisetas',
+			'camiset',
+		],
+		[
+			'algodao',
+			'algoda',
+		],
+		[
+			'azuis',
+			'azu',
+		],
+		[
+			'calca',
+			'calc',
+		],
+		[
+			'felizmente',
+			'feliz',
+		],
+		[
+			'comunicacao',
+			'comunicaca',
+		],
+		[
+			'nacionalidade',
+			'nacional',
+		],
+		[
+			'trabalhando',
+			'trabalh',
+		],
+	])('stems %s to %s', (word, stem) => {
+		expect(stemPortuguese(word)).toBe(stem)
+	})
+
+	it('drops stopwords but keeps their positions, and keeps numbers as written', () => {
+		expect(analyze('Camiseta de Algodão 100', 'pt-br')).toEqual([
+			{
+				lexeme: 'camiset',
+				position: 1,
+			},
+			{
+				lexeme: 'algoda',
+				position: 3,
+			},
+			{
+				lexeme: '100',
+				position: 4,
+			},
+		])
+		expect(lexemeOf('de', 'pt-br')).toBeUndefined()
+		expect(lexemeOf('de', 'simple')).toBe('de')
+	})
+})
+
+/**
+ * `ts_lexize('portuguese_stem', word)` on PostgreSQL 14, one word per branch
+ * of the algorithm worth covering ('' is a stopword).
+ */
+const POSTGRES_STEMS: [
+	string,
+	string,
+][] = [
+	[
+		'beleza',
+		'belez',
+	],
+	[
+		'belezas',
+		'belez',
+	],
+	[
+		'turismo',
+		'turism',
+	],
+	[
+		'turismos',
+		'turism',
+	],
+	[
+		'artista',
+		'artist',
+	],
+	[
+		'artistas',
+		'artist',
+	],
+	[
+		'gostoso',
+		'gostos',
+	],
+	[
+		'gostosa',
+		'gostos',
+	],
+	[
+		'gostosos',
+		'gostos',
+	],
+	[
+		'pagamento',
+		'pagament',
+	],
+	[
+		'pagamentos',
+		'pagament',
+	],
+	[
+		'conhecimento',
+		'conhec',
+	],
+	[
+		'conhecimentos',
+		'conhec',
+	],
+	[
+		'compradora',
+		'comprador',
+	],
+	[
+		'comprador',
+		'comprador',
+	],
+	[
+		'compradores',
+		'comprador',
+	],
+	[
+		'compradoras',
+		'comprador',
+	],
+	[
+		'estudante',
+		'estud',
+	],
+	[
+		'estudantes',
+		'estud',
+	],
+	[
+		'biologia',
+		'biolog',
+	],
+	[
+		'biologias',
+		'biolog',
+	],
+	[
+		'producao',
+		'produca',
+	],
+	[
+		'ciencia',
+		'cienc',
+	],
+	[
+		'rapidamente',
+		'rapid',
+	],
+	[
+		'ativamente',
+		'ativ',
+	],
+	[
+		'curiosamente',
+		'curios',
+	],
+	[
+		'logicamente',
+		'logic',
+	],
+	[
+		'adequadamente',
+		'adequ',
+	],
+	[
+		'felizmente',
+		'feliz',
+	],
+	[
+		'abundantemente',
+		'abund',
+	],
+	[
+		'confortavelmente',
+		'confort',
+	],
+	[
+		'cidade',
+		'cidad',
+	],
+	[
+		'cidades',
+		'cidad',
+	],
+	[
+		'possibilidade',
+		'possibil',
+	],
+	[
+		'publicidade',
+		'public',
+	],
+	[
+		'atividade',
+		'ativ',
+	],
+	[
+		'ativa',
+		'ativ',
+	],
+	[
+		'ativo',
+		'ativ',
+	],
+	[
+		'criativo',
+		'criativ',
+	],
+	[
+		'criativa',
+		'criativ',
+	],
+	[
+		'criativas',
+		'criativ',
+	],
+	[
+		'cadeira',
+		'cadeir',
+	],
+	[
+		'cadeiras',
+		'cadeir',
+	],
+	[
+		'falaram',
+		'fal',
+	],
+	[
+		'falavamos',
+		'falav',
+	],
+	[
+		'comeria',
+		'com',
+	],
+	[
+		'partiu',
+		'part',
+	],
+	[
+		'falou',
+		'fal',
+	],
+	[
+		'falasse',
+		'fal',
+	],
+	[
+		'gato',
+		'gat',
+	],
+	[
+		'casa',
+		'cas',
+	],
+	[
+		'averigue',
+		'averig',
+	],
+	[
+		'conhece',
+		'conhec',
+	],
+	[
+		'pequenino',
+		'pequenin',
+	],
+	[
+		'a',
+		'',
+	],
+	[
+		'e',
+		'',
+	],
+	[
+		'de',
+		'',
+	],
+	[
+		'casas',
+		'cas',
+	],
+	[
+		'pode',
+		'pod',
+	],
+	[
+		'cantar',
+		'cant',
+	],
+	[
+		'cantei',
+		'cant',
+	],
+	[
+		'cantou',
+		'cant',
+	],
+	[
+		'cantava',
+		'cant',
+	],
+	[
+		'cantaremos',
+		'cant',
+	],
+	[
+		'cantariamos',
+		'cantari',
+	],
+	[
+		'vendi',
+		'vend',
+	],
+	[
+		'vendeu',
+		'vend',
+	],
+	[
+		'vendesse',
+		'vend',
+	],
+	[
+		'vendemos',
+		'vend',
+	],
+	[
+		'parti',
+		'part',
+	],
+	[
+		'partimos',
+		'part',
+	],
+	[
+		'partiria',
+		'part',
+	],
+	[
+		'partindo',
+		'part',
+	],
+	[
+		'partido',
+		'part',
+	],
+	[
+		'partida',
+		'part',
+	],
+	[
+		'partidas',
+		'part',
+	],
+	[
+		'ola',
+		'ola',
+	],
+	[
+		'mae',
+		'mae',
+	],
+	[
+		'pai',
+		'pai',
+	],
+	[
+		'fiz',
+		'fiz',
+	],
+	[
+		'fazer',
+		'faz',
+	],
+	[
+		'feito',
+		'feit',
+	],
+	[
+		'feita',
+		'feit',
+	],
+	[
+		'lindamente',
+		'lind',
+	],
+	[
+		'simplesmente',
+		'simples',
+	],
+	[
+		'amorosamente',
+		'amor',
+	],
+	[
+		'politica',
+		'polit',
+	],
+	[
+		'politico',
+		'polit',
+	],
+	[
+		'economicamente',
+		'econom',
+	],
+	[
+		'formacao',
+		'formaca',
+	],
+	[
+		'formacoes',
+		'formaco',
+	],
+	[
+		'paciencia',
+		'pacienc',
+	],
+	[
+		'elegancia',
+		'eleganc',
+	],
+	[
+		'ignorancia',
+		'ignoranc',
+	],
+	[
+		'rodizio',
+		'rodizi',
+	],
+	[
+		'ruido',
+		'ruid',
+	],
+	[
+		'iguais',
+		'igu',
+	],
+	[
+		'igual',
+		'igual',
+	],
+	[
+		'voce',
+		'voc',
+	],
+	[
+		'tambem',
+		'tamb',
+	],
+	[
+		'entao',
+		'enta',
+	],
+	[
+		'cao',
+		'cao',
+	],
+	[
+		'paes',
+		'paes',
+	],
+	[
+		'acucar',
+		'acuc',
+	],
+	[
+		'rua',
+		'rua',
+	],
+	[
+		'ruas',
+		'ruas',
+	],
+	[
+		'avo',
+		'avo',
+	],
+	[
+		'xicara',
+		'xic',
+	],
+	[
+		'aco',
+		'aco',
+	],
+	[
+		'faca',
+		'fac',
+	],
+	[
+		'facil',
+		'facil',
+	],
+	[
+		'dificil',
+		'dificil',
+	],
+	[
+		'util',
+		'util',
+	],
+	[
+		'ignoravel',
+		'ignoravel',
+	],
+	[
+		'cintilante',
+		'cintil',
+	],
+	[
+		'gigante',
+		'gigant',
+	],
+	[
+		'gigantesco',
+		'gigantesc',
+	],
+	[
+		'portugues',
+		'portugu',
+	],
+	[
+		'ingles',
+		'ingles',
+	],
+	[
+		'japoneses',
+		'japones',
+	],
+	[
+		'chines',
+		'chin',
+	],
+	[
+		'brasileiro',
+		'brasileir',
+	],
+	[
+		'brasileira',
+		'brasileir',
+	],
+	[
+		'brasileiros',
+		'brasileir',
+	],
+	[
+		'pesquisador',
+		'pesquis',
+	],
+	[
+		'pesquisadora',
+		'pesquis',
+	],
+	[
+		'magnifico',
+		'magnif',
+	],
+	[
+		'magnifica',
+		'magnif',
+	],
+	[
+		'tecnica',
+		'tecnic',
+	],
+	[
+		'tecnicas',
+		'tecnic',
+	],
+	[
+		'critica',
+		'critic',
+	],
+	[
+		'criticas',
+		'critic',
+	],
+	[
+		'idoso',
+		'idos',
+	],
+	[
+		'idosa',
+		'idos',
+	],
+	[
+		'idosos',
+		'idos',
+	],
+	[
+		'jornalista',
+		'jornal',
+	],
+	[
+		'jornalistas',
+		'jornal',
+	],
+	[
+		'socialismo',
+		'social',
+	],
+	[
+		'capitalismo',
+		'capital',
+	],
+]
+
+describe('Snowball Portuguese against portuguese_stem', () => {
+	it.each(POSTGRES_STEMS)('%s → %s', (word, stem) => {
+		expect(lexemeOf(word, 'pt-br') ?? '').toBe(stem)
+	})
+})
+
+describe('word similarity', () => {
+	it.each([
+		[
+			'camisseta',
+			'camiseta azul',
+			0.72727275,
+		],
+		[
+			'word',
+			'two words',
+			0.8,
+		],
+		[
+			'azul',
+			'azulejo branco',
+			0.8,
+		],
+		[
+			'abc',
+			'',
+			0,
+		],
+	])('word_similarity(%s, %s) = %s', (term, text, expected) => {
+		expect(wordSimilarity(term, text)).toBe(Math.fround(expected))
+	})
+})
+
+describe('matching and ranking', () => {
+	const vector = (
+		...entries: [
+			string,
+			number,
+			0 | 1 | 2 | 3,
+		][]
+	): DocumentVector => {
+		const result: DocumentVector = new Map()
+
+		for (const [lexeme, position, weight] of entries) {
+			result.set(lexeme, [
+				...(result.get(lexeme) ?? []),
+				{
+					position,
+					weight,
+				},
+			])
+		}
+
+		return result
+	}
+	const query = (text: string) =>
+		toLexemeQuery(parseWebsearch(text).node as never, 'pt-br') as never
+
+	it('sums the weights of a single word’s occurrences', () => {
+		// ts_rank_cd('{0.1,0.2,0.4,1.0}', 'a':1A,3A, 'a') = 2
+		expect(
+			rankCd(
+				vector(
+					[
+						'camiset',
+						1,
+						3,
+					],
+					[
+						'camiset',
+						3,
+						3,
+					],
+				),
+				query('camiseta'),
+				[
+					0.1,
+					0.2,
+					0.4,
+					1,
+				],
+			),
+		).toBe(2)
+	})
+
+	it('matches phrases by distance and drops stopword-only operands', () => {
+		const document = vector(
+			[
+				'calc',
+				1,
+				3,
+			],
+			[
+				'jeans',
+				2,
+				3,
+			],
+		)
+
+		expect(matches(document, query('"calça jeans"'))).toBe(true)
+		expect(matches(document, query('"jeans calça"'))).toBe(false)
+		expect(matches(document, query('jeans -calça'))).toBe(false)
+		expect(matches(document, query('jeans or moletom'))).toBe(true)
+		expect(query('de')).toBeUndefined()
+		expect(query('"de jeans"')).toEqual({
+			kind: 'term',
+			lexeme: 'jeans',
+		})
+	})
+
+	it('ranks nothing when no query word is in the document', () => {
+		expect(
+			rankCd(
+				new Map(),
+				query('camiseta'),
+				[
+					0.1,
+					0.2,
+					0.4,
+					1,
+				],
+			),
+		).toBe(0)
+	})
+})

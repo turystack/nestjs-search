@@ -1,0 +1,129 @@
+{
+	"license": "MIT",
+	"name": "@turystack/nestjs-search",
+	"description": "Full-text search for NestJS behind one contract: declared indexes, query-dsl filters, facets. PostgreSQL (tsvector + pg_trgm), OpenSearch, Elasticsearch and in-memory adapters; reindex behind an alias.",
+	"private": false,
+	"version": "1.0.0",
+	"type": "module",
+	"packageManager": "pnpm@10.12.3",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./postgres": {
+			"types": "./dist/postgres/index.d.ts",
+			"import": "./dist/postgres/index.js",
+			"default": "./dist/postgres/index.js"
+		},
+		"./opensearch": {
+			"types": "./dist/opensearch/index.d.ts",
+			"import": "./dist/opensearch/index.js",
+			"default": "./dist/opensearch/index.js"
+		},
+		"./elasticsearch": {
+			"types": "./dist/elasticsearch/index.d.ts",
+			"import": "./dist/elasticsearch/index.js",
+			"default": "./dist/elasticsearch/index.js"
+		},
+		"./memory": {
+			"types": "./dist/memory/index.d.ts",
+			"import": "./dist/memory/index.js",
+			"default": "./dist/memory/index.js"
+		},
+		"./architecture": {
+			"types": "./dist/architecture.d.ts",
+			"import": "./dist/architecture.js",
+			"default": "./dist/architecture.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+		"check": "biome check ./src",
+		"check:fix": "biome check --write ./src",
+		"format": "biome format --write ./src",
+		"lint": "biome lint ./src",
+		"prepack": "pnpm run build",
+		"services:down": "docker compose --profile opensearch down -v",
+		"services:up": "docker compose up -d --wait",
+		"services:up:all": "docker compose --profile opensearch up -d --wait",
+		"test": "vitest run",
+		"test:cov": "vitest run --coverage",
+		"test:e2e": "vitest run --config vitest.e2e.config.ts",
+		"test:e2e:all": "TEST_SEARCH_OPENSEARCH_URL=${TEST_SEARCH_OPENSEARCH_URL:-http://127.0.0.1:9299} vitest run --config vitest.e2e.config.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/turystack/nestjs-search.git"
+	},
+	"peerDependencies": {
+		"@nestjs/common": "^11.0.0",
+		"@nestjs/core": "^11.0.0",
+		"@opentelemetry/api": "^1.9.0",
+		"@smithy/signature-v4": "^5.0.0",
+		"@turystack/exceptions": "^1.2.0",
+		"@turystack/nestjs-config": "^1.1.0",
+		"@turystack/query-dsl": "^1.2.0",
+		"pg": "^8.0.0",
+		"reflect-metadata": "^0.2.0",
+		"zod": "^4.0.0"
+	},
+	"peerDependenciesMeta": {
+		"@smithy/signature-v4": {
+			"optional": true
+		},
+		"pg": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.5.4",
+		"@nestjs/common": "^11.0.0",
+		"@nestjs/core": "^11.0.0",
+		"@nestjs/testing": "^11.0.0",
+		"@opentelemetry/api": "^1.9.0",
+		"@smithy/signature-v4": "^5.0.0",
+		"@turystack/exceptions": "^1.2.0",
+		"@turystack/nestjs-config": "^1.1.0",
+		"@turystack/query-dsl": "^1.2.0",
+		"@types/node": "^25.5.0",
+		"@types/pg": "^8.0.0",
+		"@vitest/coverage-v8": "^4.1.10",
+		"pg": "^8.0.0",
+		"reflect-metadata": "^0.2.2",
+		"tsc-alias": "^1.9.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.1.5",
+		"vitest": "^4.1.10",
+		"zod": "^4.0.0"
+	},
+	"turystack": {
+		"catalog": {
+			"level": "when-needed",
+			"area": "Files, search and outside services",
+			"purpose": "Search that forgives typos, ranks results and counts per filter",
+			"useWhen": "A person types free text to find one among many records, and expects typos forgiven or the best match first",
+			"instead": "A list with filters and \"contains\": findPage of nestjs-database",
+			"requires": "Postgres with pg_trgm, nothing new",
+			"approval": {
+				"opensearch": "The OpenSearch adapter",
+				"elasticsearch": "The Elasticsearch adapter"
+			}
+		}
+	}
+}
