@@ -3,7 +3,7 @@
 	"name": "@turystack/nestjs-search",
 	"description": "Full-text search for NestJS behind one contract: declared indexes, query-dsl filters, facets. PostgreSQL (tsvector + pg_trgm), OpenSearch, Elasticsearch and in-memory adapters; reindex behind an alias.",
 	"private": false,
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"type": "module",
 	"packageManager": "pnpm@10.12.3",
 	"sideEffects": false,
